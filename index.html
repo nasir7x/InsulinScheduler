@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Dynamic Insulin Schedule with AM/PM</title>
+<style>
+  body { font-family: Arial, sans-serif; padding: 20px; background: #f0f4f8; }
+  table { border-collapse: collapse; width: 100%; max-width: 900px; margin: 0 auto; background: #fff; }
+  th, td { border: 1px solid #ccc; padding: 10px; text-align: center; }
+  th { background: #007BFF; color: #fff; }
+  select { padding: 5px; font-size: 14px; }
+  .meal { background: #e0f7fa; }
+  .insulin { background: #ffecb3; }
+  .sugar { background: #c8e6c9; }
+  .thyroid { background: #ffe0b2; }
+  #saveBtn { margin: 20px auto; display: block; padding: 10px 20px; font-size: 16px; background: #28a745; color: #fff; border: none; cursor: pointer; border-radius: 5px; }
+</style>
+</head>
+<body>
+
+<h2>Dynamic Insulin & Blood Sugar Schedule</h2>
+<p>Change any time, then click "Save" to persist your schedule. Times are displayed in AM/PM format.</p>
+
+<table>
+  <thead>
+    <tr>
+      <th>Time</th>
+      <th>Action/Medication</th>
+      <th>Notes</th>
+    </tr>
+  </thead>
+  <tbody id="scheduleTable"></tbody>
+</table>
+
+<button id="saveBtn">Save Schedule</button>
+
+<script>
+// ---------- HELPER FUNCTIONS ----------
+function minutesToHHMM(mins) {
+  mins = (mins + 1440) % 1440;
+  const h = Math.floor(mins / 60);
+  const m = mins % 60;
+  return `${String(h).padStart(2,'0')}:${String(m).padStart(2,'0')}`;
+}
+function hhmmToMinutes(hhmm) {
+  const [h, m] = hhmm.split(':').map(Number);
+  return h*60 + m;
+}
+
+// Convert 24h to 12h AM/PM
+function formatAMPM(mins) {
+  mins = (mins + 1440) % 1440;
+  let h = Math.floor(mins / 60);
+  const m = mins % 60;
+  const ampm = h >= 12 ? 'PM' : 'AM';
+  h = h % 12;
+  if(h === 0) h = 12;
+  return `${h}:${String(m).padStart(2,'0')} ${ampm}`;
+}
+
+// Convert AM/PM string back to minutes
+function parseAMPM(str) {
+  let [time, ampm] = str.split(' ');
+  let [h,m] = time.split(':').map(Number);
+  if(ampm === 'PM' && h !== 12) h += 12;
+  if(ampm === 'AM' && h === 12) h = 0;
+  return h*60 + m;
+}
+
+function createOptions() {
+  const opts = [];
+  for(let i=0; i<1440; i+=5) opts.push(formatAMPM(i));
+  return opts;
+}
+const options = createOptions();
+
+// ---------- INITIAL TIMES ----------
+let times = {
+  sugarMorning: 345,
+  thyroid: 375,
+  insulinMorning: 390,
+  breakfast: 405,
+  sugarAfterBreakfast: 465,
+  morningSnack: 585,
+  insulinLunch: 760,
+  lunch: 765,
+  sugarAfterLunch: 825,
+  afternoonSnack: 945,
+  insulinDinner: 1120,
+  dinner: 1125,
+  sugarAfterDinner: 1185,
+  insulinBedSnack: 1360,
+  bedSnack: 1365
+};
+
+// ---------- LOAD SAVED TIMES ----------
+const saved = localStorage.getItem('insulinSchedule');
+if(saved){
+  const loaded = JSON.parse(saved);
+  Object.keys(times).forEach(k => { if(loaded[k] !== undefined) times[k] = loaded[k]; });
+}
+
+// ---------- ROW DEFINITIONS ----------
+const rows = [
+  { id: 'sugarMorning', label: 'Check blood sugar', notes: 'Before breakfast', type: 'sugar' },
+  { id: 'thyroid', label: 'Take thyroid medicine', notes: '30 min before breakfast', type: 'thyroid' },
+  { id: 'insulinMorning', label: 'Take insulin', notes: '15 min before breakfast', type: 'insulin' },
+  { id: 'breakfast', label: 'Breakfast', notes: '—', type: 'meal' },
+  { id: 'sugarAfterBreakfast', label: 'Check blood sugar', notes: '1 hour after breakfast', type: 'sugar' },
+  { id: 'morningSnack', label: 'Morning snack', notes: '—', type: 'meal' },
+  { id: 'insulinLunch', label: 'Take insulin', notes: '5 min before lunch', type: 'insulin' },
+  { id: 'lunch', label: 'Lunch', notes: '—', type: 'meal' },
+  { id: 'sugarAfterLunch', label: 'Check blood sugar', notes: '1 hour after lunch', type: 'sugar' },
+  { id: 'afternoonSnack', label: 'Afternoon snack', notes: '—', type: 'meal' },
+  { id: 'insulinDinner', label: 'Take insulin', notes: '5 min before dinner', type: 'insulin' },
+  { id: 'dinner', label: 'Dinner', notes: '—', type: 'meal' },
+  { id: 'sugarAfterDinner', label: 'Check blood sugar', notes: '1 hour after dinner', type: 'sugar' },
+  { id: 'insulinBedSnack', label: 'Take insulin for bedtime snack', notes: '5 min before snack', type: 'insulin' },
+  { id: 'bedSnack', label: 'Bedtime snack', notes: '—', type: 'meal' }
+];
+
+// ---------- SEQUENCE ----------
+const sequence = rows.map(r => r.id);
+
+// ---------- BUILD TABLE ----------
+const tbody = document.getElementById('scheduleTable');
+rows.forEach(row => {
+  const tr = document.createElement('tr');
+  tr.className = row.type;
+
+  const tdTime = document.createElement('td');
+  const select = document.createElement('select');
+  select.id = row.id;
+  options.forEach(opt => {
+    const o = document.createElement('option');
+    o.value = opt;
+    o.textContent = opt;
+    if(parseAMPM(opt) === times[row.id]) o.selected = true;
+    select.appendChild(o);
+  });
+  tdTime.appendChild(select);
+  tr.appendChild(tdTime);
+
+  const tdLabel = document.createElement('td');
+  tdLabel.textContent = row.label;
+  tr.appendChild(tdLabel);
+
+  const tdNotes = document.createElement('td');
+  tdNotes.textContent = row.notes;
+  tr.appendChild(tdNotes);
+
+  tbody.appendChild(tr);
+});
+
+// ---------- UPDATE FUNCTION ----------
+function updateAll(changedId){
+  const idx = sequence.indexOf(changedId);
+  const newTime = parseAMPM(document.getElementById(changedId).value);
+  const diff = newTime - times[changedId];
+
+  times[changedId] = newTime;
+
+  // Update subsequent
+  for(let i=idx+1; i<sequence.length; i++) times[sequence[i]] += diff;
+  // Update previous
+  for(let i=idx-1; i>=0; i--) times[sequence[i]] += diff;
+
+  // Update dropdowns
+  sequence.forEach(id => {
+    document.getElementById(id).value = formatAMPM(times[id]);
+  });
+}
+
+// ---------- EVENT LISTENERS ----------
+sequence.forEach(id => {
+  document.getElementById(id).addEventListener('change', ()=>updateAll(id));
+});
+
+// ---------- SAVE BUTTON ----------
+document.getElementById('saveBtn').addEventListener('click', ()=>{
+  localStorage.setItem('insulinSchedule', JSON.stringify(times));
+  alert('Schedule saved successfully!');
+});
+</script>
+
+</body>
+</html>
